@@ -68,13 +68,19 @@ Before building `hw4_final.ipynb`, we ran fast exploratory benchmarks on a small
 
 *Figure 1 (exploratory only, `val_reduced`, `n=85`): Prompting strategies, LoRA SFT per-sample loss curve (`0.58 → 0.00–0.05`), and base vs. LoRA SFT progression. Final pipeline results (`val_df = 1.0000`, leaderboard = `0.99598`) are reported in Section 1.*
 
+### Failed Attempts & Fixes (Summary)
+- **Early CoT truncation & regex bug (`42.35% → 82.35%`):** At `max_toks=160`, `1_ZeroShot_CoT` stopped before `Відповідь:`, and `re.search` captured intermediate digits; raising `max_toks` to `384` and switching to `re.findall(...)[-1]` removed all CoT parse failures (`0/85`).
+- **Early PAL sandbox bugs (`P-PCT`, `N-GCD`, `N-LCM` at `0.00`):** `Fraction(float, 1)` threw `TypeError` and missing `lcm`/comma rules broke parsing; adding safe fraction conversion and explicit skill rules lifted `P-PCT` to `1.00` and `N-GCD` to `0.67`.
+- **Negative transfer in `4_PAL_FewShot_Voting` (`−3.53 pp` base, `−4.70 pp` LoRA vs. `ZS-PAL`):** Noisy early traces leaked `round_half_up(...)` into `D-SUB` (`0.00`, e.g., `12.81 → 13`), `dec('12,42')` into `F-REDUCE` (`0.00`, denominator `50` vs. `7`), and `dec('8 * 36 // gcd(8, 36)')` into `N-LCM` (`0.33`), while `N-ROUND` (`0.33`) substituted wrong digits (`19700` vs. `622000`) under `temp=0.25`.
+- **Initial `hw4_final.ipynb` mining pass (`932/1,297`, `71.9%`):** `39/40` printed diagnostic failures were `InvalidOperation: decimal.ConversionSyntax` from wrapping expressions/units in `dec()`, plus `1` `U-MASS` factor error (`1 т = 10 ц`, not `100`); resolved via AST-safe `dec()` and prompt updates (`1,264/1,297`, `97.5%`; see Section 1.3).
+
 ---
 
 ## 3. How to Run the Final Pipeline
 
 1. **Install dependencies (CUDA-enabled PyTorch required):**
 ```bash
-git clone https://github.com/RomanLeshchuk/ai_hw4.git && cd ai_hw4
+git clone [https://github.com/RomanLeshchuk/ai_hw4.git](https://github.com/RomanLeshchuk/ai_hw4.git) && cd ai_hw4
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python -c "import torch; assert torch.cuda.is_available(); print(torch.__version__, torch.cuda.get_device_name(0))"
@@ -82,12 +88,12 @@ python -c "import torch; assert torch.cuda.is_available(); print(torch.__version
    *(If your driver uses another CUDA version, update `--extra-index-url` in `requirements.txt`, e.g., `cu121`/`cu124`/`cu126`/`cu128`.)*
 
 2. **Place data & pre-cache the model** (`hw4_final.ipynb` sets `HF_HUB_OFFLINE=1` and `local_files_only=True`):
-   - Put `train.csv`, `test.csv`, and `sample_submission.csv` in the working directory.
-   - Pre-download once with internet access:
+- Put `train.csv`, `test.csv`, and `sample_submission.csv` in the working directory.
+  - Pre-download once with internet access:
 ```bash
 hf download INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0
 ```
 
 3. **Execute `hw4_final.ipynb` (NVIDIA GPU, ≥12–16 GB VRAM recommended):**
-   - Run all cells sequentially to build `verified_df.csv` (`~12 min` initial mining + re-mine), evaluate `val_df` (`~6 min`), persist `saved_math_pal_pipeline/`, and generate `submission.csv` (`~2 h 40 min` at `n_samples=5, batch_size=10`).
-   - To skip re-mining when `verified_df.csv` or `saved_math_pal_pipeline/` already exists, set `FORCE_REMINE = False` or call `load_pipeline("saved_math_pal_pipeline")` before running validation/test inference.
+- Run all cells sequentially to build `verified_df.csv` (`~12 min` initial mining + re-mine), evaluate `val_df` (`~6 min`), persist `saved_math_pal_pipeline/`, and generate `submission.csv` (`~2 h 40 min` at `n_samples=5, batch_size=10`).
+  - To skip re-mining when `verified_df.csv` or `saved_math_pal_pipeline/` already exists, set `FORCE_REMINE = False` or call `load_pipeline("saved_math_pal_pipeline")` before running validation/test inference.
